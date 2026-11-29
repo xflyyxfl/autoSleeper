@@ -37,6 +37,9 @@ public final class Tasks {
     public static final String BC_ASLEEP = "com.vlab.autosleeper.ASLEEP";
     public static final String BC_AWAKE = "com.vlab.autosleeper.AWAKE";
 
+    /** 每次拉取在日志里回显多少格的原始心率（6 格 = 1 小时）。 */
+    public static final int RECENT_LOG_SLOTS = 6;
+
     private Tasks() {
     }
 
@@ -164,6 +167,8 @@ public final class Tasks {
 
         @Override
         public OpResult run(TaskContext ctx) throws Exception {
+            // 拉之前先留个底：只有和旧表比对，才知道这一轮固件到底有没有写出新格
+            PulseTable before = PulseRepository.current();
             PulseTable table = session(ctx).fetchPulse(timeoutMs);
             ctx.table = table;
             PulseRepository.publishTable(table);
@@ -177,6 +182,14 @@ public final class Tasks {
                     table.validCount(),
                     last >= 0 ? SlotMath.clockLabel(last) : "--",
                     age == Integer.MAX_VALUE ? "无" : age + " 分钟前"));
+
+            String changed = table.changedText(before);
+            if (changed != null) {
+                LogBus.log("本次新增 " + changed);
+            } else if (before != null && !before.isEmpty()) {
+                LogBus.log("本次无新增：固件还没写出新格（上一张表原样返回）");
+            }
+            LogBus.log("最近 " + RECENT_LOG_SLOTS + " 格 " + table.recentText(RECENT_LOG_SLOTS));
             return OpResult.ok("曲线 " + table.validCount() + " 格");
         }
     }
@@ -236,7 +249,8 @@ public final class Tasks {
             FloatWindow.refresh();
 
             LogBus.log("判定窗口 " + slots + " 格（截至 " + ctx.table.settledLabel()
-                    + "）-> " + outcome.verdict().describe()
+                    + "）" + ctx.table.settledText(slots)
+                    + " -> " + outcome.verdict().describe()
                     + (engine.sleeping() ? " [已判睡]" : ""));
             return OpResult.ok(outcome.verdict().text());
         }

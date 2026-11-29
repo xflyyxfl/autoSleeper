@@ -184,7 +184,8 @@ public final class BandSession implements AutoCloseable {
                 }
                 long left = deadline - System.currentTimeMillis();
                 if (left <= 0) {
-                    LogBus.log("[BLE] 拉取超时，已收 " + c.packets() + " 包");
+                    LogBus.log("[BLE] 拉取超时，已收 " + c.packets() + " 包"
+                            + partialText(c));
                     break;
                 }
                 if (latch.await(Math.min(left, 300L), TimeUnit.MILLISECONDS)) {
@@ -201,9 +202,28 @@ public final class BandSession implements AutoCloseable {
 
         PulseTable table = c.build(System.currentTimeMillis());
         if (table.isEmpty()) {
+            LogBus.log("[BLE] 收到 " + c.packets() + " 包，但没解析出任何格子");
             throw new BandException(BandError.NO_DATA, "已收 " + c.packets() + " 包");
         }
         return table;
+    }
+
+    /**
+     * 超时时把已经解析出来的格子摆出来。
+     *
+     * 只看「已收 N 包」分不清是没收到数据、还是收到了但帧格式对不上；
+     * 把值打出来，一眼能看出卡在哪一步。
+     */
+    private static String partialText(PulseCodec c) {
+        try {
+            PulseTable partial = c.build(System.currentTimeMillis());
+            if (partial.isEmpty()) {
+                return "，解析不出任何格子";
+            }
+            return "，已解析最近 6 格 " + partial.recentText(6);
+        } catch (Throwable t) {
+            return "，部分数据解析失败: " + t.getMessage();
+        }
     }
 
     @Override

@@ -166,4 +166,73 @@ public final class PulseTable {
         }
         return String.format(java.util.Locale.US, "%02d:%02d", watchHour, watchMinute);
     }
+
+    // ------------------------------------------------------------ 日志用的数值回显
+    //
+    // 图表只画形状不标数字，日志里若只有「N 格有效」这种统计量，
+    // 「这一格是没数据，还是数值没变」就永远分不清。下面三个方法把原始格子
+    // 按 HH:mm=值 摊开，无数据记作 "--"。
+
+    /** 最近 n 格原始值，含当前还没结算的那格。 */
+    public String recentText(int n) {
+        int size = Math.max(1, Math.min(n, SlotMath.SLOT_COUNT));
+        StringBuilder sb = new StringBuilder();
+        for (int k = size - 1; k >= 0; k--) {
+            appendSlot(sb, SlotMath.slotAt(curSlot, k));
+        }
+        return sb.toString();
+    }
+
+    /** 最近 n 个**已结算**格，与判定真正用的窗口完全一致（右端点是 curSlot-1）。 */
+    public String settledText(int n) {
+        int size = Math.max(1, Math.min(n, SlotMath.SLOT_COUNT));
+        int end = SlotMath.slotAt(curSlot, 1);
+        StringBuilder sb = new StringBuilder();
+        for (int k = size - 1; k >= 0; k--) {
+            appendSlot(sb, SlotMath.slotAt(end, k));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 与上一张表相比新增或改值的格子；最多列 12 个。
+     *
+     * @return null 表示没有变化（或没有可比对的基准）
+     */
+    public String changedText(PulseTable before) {
+        if (before == null || before.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (int i = 0; i < SlotMath.SLOT_COUNT; i++) {
+            int now = slots[i];
+            if (!SlotMath.valid(now)) {
+                continue;
+            }
+            int old = before.at(i);
+            if (SlotMath.valid(old) && old == now) {
+                continue;
+            }
+            if (n == 12) {
+                sb.append(" …");
+                break;
+            }
+            if (n > 0) {
+                sb.append(' ');
+            }
+            sb.append(SlotMath.clockLabel(i)).append('=').append(now);
+            n++;
+        }
+        return n == 0 ? null : sb.toString();
+    }
+
+    private void appendSlot(StringBuilder sb, int slot) {
+        int v = slots[SlotMath.wrap(slot)];
+        if (sb.length() > 0) {
+            sb.append(' ');
+        }
+        sb.append(SlotMath.clockLabel(slot)).append('=')
+                .append(SlotMath.valid(v) ? String.valueOf(v) : "--");
+    }
 }
