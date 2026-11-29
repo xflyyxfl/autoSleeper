@@ -156,7 +156,8 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             send(GuardService.ACTION_START, true);
-            toast("开始守护");
+            // 亮灯时长会被「不超过间隔」这条约束夹一下，如实报出实际生效值
+            toast("开始守护，亮灯 " + cfg.monitorSec() + " 秒");
         });
 
         btnStop.setOnClickListener(v -> {

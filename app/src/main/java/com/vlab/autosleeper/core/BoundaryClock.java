@@ -79,7 +79,9 @@ public final class BoundaryClock {
      * @param settleMs 关灯时刻相对整点的余量（等固件落盘）
      */
     public static Plan plan(long nowMs, int intervalMin, int monitorSec, long settleMs) {
-        int monitor = Math.max(60, monitorSec);
+        // 不设绝对下限：亮灯时长的合法范围由 Config.monitorSec() 按间隔约束，
+        // 这里只防 0 或负数把窗口算反。
+        int monitor = Math.max(1, monitorSec);
         long step = (long) Math.max(1, intervalMin) * 60_000L;
         long boundary = nextBoundary(nowMs, intervalMin);
         long need = (monitor + 25L) * 1000L;

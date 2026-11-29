@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.vlab.autosleeper.LogBus;
+import com.vlab.autosleeper.core.BoundaryClock;
 import com.vlab.autosleeper.core.JudgeKind;
 import com.vlab.autosleeper.core.MeasureMode;
 
@@ -107,13 +108,16 @@ public final class Config {
 
     /**
      * 实际生效的亮灯时长。
-     * 不能比一个周期还长，否则两个窗口会重叠；间隔小于 6 分钟时按 6 分钟算。
+     *
+     * 这里没有「最小 x 秒」的绝对下限，唯一约束是不能和下一轮打架：
+     * 开灯点 = 结算点 − 亮灯，而连接还要再提前 {@link BoundaryClock#CONNECT_LEAD_MS} 开始，
+     * 所以 monitor + 提前量必须小于一个间隔，否则这一轮的连接时刻会落到上一轮里去。
      */
     public int monitorSec() {
         int v = readInt(ConfigSpec.MONITOR_SEC);
-        int effectiveInterval = Math.max(6, intervalMin());
-        int cap = effectiveInterval * 60 - 45;
-        return Math.max(ConfigSpec.MONITOR_SEC.min, Math.min(v, cap));
+        int effectiveInterval = Math.max(1, intervalMin());
+        int cap = effectiveInterval * 60 - (int) (BoundaryClock.CONNECT_LEAD_MS / 1000L);
+        return Math.max(1, Math.min(v, cap));
     }
 
     public void setMonitorSec(int value) {

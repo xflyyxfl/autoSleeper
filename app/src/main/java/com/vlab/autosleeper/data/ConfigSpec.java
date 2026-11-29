@@ -101,10 +101,14 @@ public final class ConfigSpec {
 
     /**
      * 每轮亮灯时长。
-     * 固件要求一格内累计采样约 210 秒以上才落盘，低于这个值基本是白亮。
+     *
+     * 不设绝对下限，唯一硬约束来自 {@link Config#monitorSec()}：
+     * 亮灯 + 提前连接的时间必须小于一个间隔，否则这一轮的连接时刻会落进上一轮里。
+     * 亮得太短会怎样，取决于固件在同一格里累计到多少采样才写盘 —— 这个没有可靠结论，
+     * 只能实测：若某格在曲线上是空的，就把这个值调大。
      */
     public static final Key<Integer> MONITOR_SEC =
-            num("monitor", 240, 120, 600, "亮灯时长（秒）");
+            num("monitor", 240, 1, 600, "亮灯时长（秒）");
 
     public static final Key<String> MEASURE_KIND =
             oneOf("measureKind", MeasureMode.PULSE.name(), "测量模式",
