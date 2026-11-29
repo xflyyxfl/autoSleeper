@@ -310,44 +310,77 @@ public final class Config {
      * 旧键：hold（分钟）、rounds / windows（连续轮数）、windowSlots、
      *       judgeMode / measureMode（int 0/1）。
      * 新键换成不同名字、不同存储类型，靠 getAll() 逐个判类型，避免类型冲突崩溃。
+     *
+     * 这里有两条必须守住的纪律，否则会**真的改写用户参数**：
+     *
+     * 1. 新键已经存在就绝不覆盖。旧键一直留在文件里（升级后没人删），
+     *    只要哪次迁移标记没落盘，重跑就会拿旧值盖掉用户后来改的新值。
+     * 2. 迁移标记必须用 commit() 同步写盘。用 apply() 时进程一走就可能丢，
+     *    丢了下次启动又迁移一遍 —— 表现就是「守护开一轮之后参数自己变回去了」。
+     *
+     * 迁移完成后顺手把旧键删掉，让这件事在文件层面也不再有机会发生。
      */
     public void migrate() {
         if (sp.getBoolean(ConfigSpec.MIGRATED_KEY, false)) {
             return;
         }
+        boolean migrated = false;
         try {
             Map<String, ?> all = sp.getAll();
 
-            Object hold = all.get("hold");
-            if (hold instanceof Integer) {
-                int minutes = ((Integer) hold).intValue();
-                writeInt(ConfigSpec.HOLD_SLOTS, Math.max(1, minutes / 10));
+            if (!all.containsKey(ConfigSpec.HOLD_SLOTS.name)) {
+                Object hold = all.get("hold");
+                if (hold instanceof Integer) {
+                    int minutes = ((Integer) hold).intValue();
+                    writeInt(ConfigSpec.HOLD_SLOTS, Math.max(1, minutes / 10));
+                    migrated = true;
+                }
             }
 
-            Object rounds = all.get("rounds");
-            if (!(rounds instanceof Integer)) {
-                rounds = all.get("windows");
-            }
-            if (rounds instanceof Integer) {
-                writeInt(ConfigSpec.CONFIRM_ROUNDS, ((Integer) rounds).intValue());
-            }
-
-            Object judge = all.get("judgeMode");
-            if (judge instanceof Integer) {
-                boolean baseline = ((Integer) judge).intValue() == 1;
-                setJudgeKind(baseline ? JudgeKind.BASELINE : JudgeKind.THRESHOLD);
+            if (!all.containsKey(ConfigSpec.CONFIRM_ROUNDS.name)) {
+                Object rounds = all.get("rounds");
+                if (!(rounds instanceof Integer)) {
+                    rounds = all.get("windows");
+                }
+                if (rounds instanceof Integer) {
+                    writeInt(ConfigSpec.CONFIRM_ROUNDS, ((Integer) rounds).intValue());
+                    migrated = true;
+                }
             }
 
-            Object measure = all.get("measureMode");
-            if (measure instanceof Integer) {
-                boolean continuous = ((Integer) measure).intValue() == 1;
-                setMeasureMode(continuous ? MeasureMode.CONTINUOUS : MeasureMode.PULSE);
+            if (!all.containsKey(ConfigSpec.JUDGE_KIND.name)) {
+                Object judge = all.get("judgeMode");
+                if (judge instanceof Integer) {
+                    boolean baseline = ((Integer) judge).intValue() == 1;
+                    setJudgeKind(baseline ? JudgeKind.BASELINE : JudgeKind.THRESHOLD);
+                    migrated = true;
+                }
             }
 
-            LogBus.log("已把旧版参数迁移到新结构");
+            if (!all.containsKey(ConfigSpec.MEASURE_KIND.name)) {
+                Object measure = all.get("measureMode");
+                if (measure instanceof Integer) {
+                    boolean continuous = ((Integer) measure).intValue() == 1;
+                    setMeasureMode(continuous ? MeasureMode.CONTINUOUS : MeasureMode.PULSE);
+                    migrated = true;
+                }
+            }
         } catch (Throwable t) {
             LogBus.log("参数迁移跳过: " + t.getMessage());
         }
-        sp.edit().putBoolean(ConfigSpec.MIGRATED_KEY, true).apply();
+
+        // 旧键一并清掉，标记同步落盘：这一步失败就等于没迁移，宁可重来也不要半途状态
+        sp.edit()
+                .remove("hold")
+                .remove("rounds")
+                .remove("windows")
+                .remove("windowSlots")
+                .remove("judgeMode")
+                .remove("measureMode")
+                .putBoolean(ConfigSpec.MIGRATED_KEY, true)
+                .commit();
+        if (migrated) {
+            LogBus.log("已把旧版参数迁移到新结构");
+        }
     }
 }
