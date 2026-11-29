@@ -110,6 +110,27 @@ public final class ConfigSpec {
             oneOf("measureKind", MeasureMode.PULSE.name(), "测量模式",
                     MeasureMode.PULSE.name(), MeasureMode.CONTINUOUS.name());
 
+    /**
+     * 关灯后等多久再拉曲线。
+     *
+     * 固件把刚结算的半格写盘需要一点时间，关灯后立刻发 18 fa 偶尔拿到旧表。
+     * 以前写死 15 秒（为了跨过整点），现在关灯时刻本身已经跨过整点，
+     * 这个等待只是为了等落盘，1 秒通常就够。
+     */
+    public static final Key<Integer> SETTLE_SEC =
+            num("settleSec", 1, 0, 30, "关灯后等待（秒）");
+
+    /**
+     * 用内核定时器驱动每一轮（推荐）。
+     *
+     * 关：常驻线程 + Thread.sleep。息屏后 CPU 会被系统挂起，sleep 到点也跑不起来，
+     *     点灯和关灯会一路推迟到下次被唤醒 —— 这是之前「看门狗能醒、点灯总漏」的根因。
+     * 开：每轮由 AlarmManager 的精确闹钟把 CPU 叫醒，醒来立刻持 WakeLock 跑完整轮，
+     *     跑完释放并排下一次。息屏、Doze 下都能准点。
+     */
+    public static final Key<Boolean> KERNEL_TIMER =
+            bool("kernelTimer", true, "内核定时器（息屏也能准点，推荐）");
+
     // ------------------------------------------------------------ 判定
 
     public static final Key<String> JUDGE_KIND =

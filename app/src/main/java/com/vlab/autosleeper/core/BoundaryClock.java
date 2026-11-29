@@ -14,8 +14,13 @@ public final class BoundaryClock {
 
     /** 提前多久建立连接：手环空闲 11 分钟必断，扫描/连接要花几秒，留 55 秒余量。 */
     public static final long CONNECT_LEAD_MS = 55_000L;
-    /** 关灯必须跨过整点结算时刻，否则这一格不落盘。 */
-    public static final long SETTLE_MS = 15_000L;
+    /**
+     * 关灯时刻相对整点的默认余量。
+     *
+     * 关灯必须跨过整点结算时刻，否则这一格不落盘；跨过之后还要留一点时间
+     * 让固件把格子写盘，再去拉 18 fa。具体秒数由配置决定，见 {@link #plan}。
+     */
+    public static final long SETTLE_MS = 1_000L;
     /** 唤醒后迟到多少秒就不值得再连表了。 */
     public static final long LATE_TOLERANCE_MS = 20_000L;
     /** 空等时的心跳间隔，防止被手环主动断开。 */
@@ -67,8 +72,13 @@ public final class BoundaryClock {
      *
      * 连接和握手要花几秒，如果开灯点已经过去，宁可等下一格，
      * 也不要连上去只亮 0 秒（既不产生数据，还会把刚开的灯立刻关掉）。
+     *
+     * 语义是「从现在起还来得及做的最近一轮」，因此可以被重复调用：
+     * 站在这轮的连接时刻调用，返回这一轮；站在这轮的关灯之后调用，返回下一轮。
+     *
+     * @param settleMs 关灯时刻相对整点的余量（等固件落盘）
      */
-    public static Plan plan(long nowMs, int intervalMin, int monitorSec) {
+    public static Plan plan(long nowMs, int intervalMin, int monitorSec, long settleMs) {
         int monitor = Math.max(60, monitorSec);
         long step = (long) Math.max(1, intervalMin) * 60_000L;
         long boundary = nextBoundary(nowMs, intervalMin);
@@ -77,7 +87,20 @@ public final class BoundaryClock {
             boundary += step;
         }
         long ledOn = boundary - monitor * 1000L;
-        return new Plan(boundary, ledOn, boundary + SETTLE_MS, ledOn - CONNECT_LEAD_MS);
+        long settle = Math.max(0L, settleMs);
+        return new Plan(boundary, ledOn, boundary + settle, ledOn - CONNECT_LEAD_MS);
+    }
+
+    public static Plan plan(long nowMs, int intervalMin, int monitorSec) {
+        return plan(nowMs, intervalMin, monitorSec, SETTLE_MS);
+    }
+
+    /**
+     * 唤醒闹钟最晚只能排在这里：再晚就错过开灯点了。
+     * 内核定时器用它，CPU 常驻循环也用它判断「这一轮还做不做」。
+     */
+    public static long latestWakeAt(Plan plan) {
+        return plan.ledOnAt + LATE_TOLERANCE_MS;
     }
 
     /**

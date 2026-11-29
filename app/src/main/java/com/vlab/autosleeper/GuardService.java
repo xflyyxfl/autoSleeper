@@ -9,14 +9,20 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
+import com.vlab.autosleeper.core.BoundaryClock;
+import com.vlab.autosleeper.core.MeasureMode;
+import com.vlab.autosleeper.core.SlotMath;
 import com.vlab.autosleeper.data.Config;
 import com.vlab.autosleeper.data.PulseRepository;
+import com.vlab.autosleeper.flow.CycleRunner;
 import com.vlab.autosleeper.flow.FlowListener;
 import com.vlab.autosleeper.flow.FlowRuntime;
+import com.vlab.autosleeper.flow.GuardFlow;
 import com.vlab.autosleeper.task.OpResult;
 import com.vlab.autosleeper.task.Task;
 import com.vlab.autosleeper.task.TaskContext;
@@ -55,6 +61,8 @@ public class GuardService extends Service implements FlowListener {
     public static final String ACTION_RESTART = "com.vlab.autosleeper.action.RESTART";
     /** 单独执行一个原子操作，供脚本组合流程。 */
     public static final String ACTION_TASK = "com.vlab.autosleeper.action.TASK";
+    /** 内核定时器唤醒：只跑一轮，跑完排下一次。 */
+    public static final String ACTION_CYCLE = "com.vlab.autosleeper.action.CYCLE";
 
     public static final String EXTRA_TASK = "task";
 
@@ -71,6 +79,8 @@ public class GuardService extends Service implements FlowListener {
     private NotificationManager nm;
     private ExecutorService control;
     private volatile String statusText = "待机";
+    /** 正在跑的内核轮。用户点「停止」时靠它把这一轮当场掐掉，而不是等灯自己关。 */
+    private volatile Thread cycleThread;
 
     @Override
     public void onCreate() {
@@ -133,15 +143,24 @@ public class GuardService extends Service implements FlowListener {
             return START_NOT_STICKY;
         }
         if (ACTION_RESTART.equals(action)) {
-            LogBus.log("看门狗：重启守护");
+            LogBus.log("收到重启守护指令");
             submit(new Runnable() {
                 @Override
                 public void run() {
                     FlowRuntime.stopGuard();
-                    FlowRuntime.startGuard(GuardService.this, cfg, GuardService.this);
-                    AlarmWatchdog.scheduleNext(GuardService.this);
+                    startGuard(false);
                 }
             });
+            return START_STICKY;
+        }
+        if (ACTION_CYCLE.equals(action)) {
+            submit(new Runnable() {
+                @Override
+                public void run() {
+                    runKernelCycle();
+                }
+            });
+            // 内核模式下服务要常驻（没有别的线程替它活着），所以不能 NOT_STICKY
             return START_STICKY;
         }
         if (ACTION_ONCE.equals(action)) {
@@ -167,18 +186,150 @@ public class GuardService extends Service implements FlowListener {
             return START_NOT_STICKY;
         }
 
-        // 默认 = 开始守护
+        if (ACTION_START.equals(action)) {
+            // 用户主动开守护 = 新的一次会话，确认轮数从头数
+            submit(new Runnable() {
+                @Override
+                public void run() {
+                    startGuard(true);
+                }
+            });
+            return START_STICKY;
+        }
+
+        // 默认 / intent 为 null（系统按 START_STICKY 把服务拉回来）：
+        // 属于同一次会话，保留已累计的确认轮数，否则「确认 2 轮」经常凑不满。
         submit(new Runnable() {
             @Override
             public void run() {
-                if (FlowRuntime.startGuard(GuardService.this, cfg, GuardService.this)) {
-                    AlarmWatchdog.scheduleNext(GuardService.this);
-                } else {
-                    updateNotification("守护已在运行");
-                }
+                startGuard(false);
             }
         });
         return START_STICKY;
+    }
+
+    // ------------------------------------------------------------ 守护启动
+
+    /**
+     * 按配置选调度方式。
+     *
+     * 内核定时器：排一个精确闹钟就结束，没有常驻线程；每轮由 {@link CycleAlarm} 叫醒。
+     * CPU 循环：老路子，线程一直醒着，等开灯点。息屏后不可靠。
+     *
+     * @param fresh true 表示用户刚点了「开始守护」，跨轮累计的确认进度要清零
+     */
+    private void startGuard(boolean fresh) {
+        if (fresh) {
+            cfg.resetGate();
+        }
+        cfg.setGuardOn(true);
+        if (cfg.kernelTimer()) {
+            // 切模式时可能残留旧的 CPU 循环，先收干净，避免两套同时点灯
+            FlowRuntime.stopGuard();
+            AlarmWatchdog.cancel(this);
+            AlarmWatchdog.scheduleNext(this);
+            long at = CycleAlarm.scheduleNext(this);
+            LogBus.log(at > 0
+                    ? "守护已开启（内核定时器），下次唤醒 " + SlotMath.clockLabel(at)
+                    : "守护已开启，但闹钟没排上");
+            updateNotification("守护中（内核定时器）");
+            return;
+        }
+
+        // CPU 循环模式：清掉可能残留的闹钟，改用线程常驻。
+        // 看门狗也一起撤掉 —— 这种模式下锁屏后不工作本身就是设计，不该被强行唤醒。
+        CycleAlarm.cancel(this);
+        AlarmWatchdog.cancel(this);
+        FlowRuntime.stopGuard();
+        if (FlowRuntime.startGuard(this, cfg, this)) {
+            LogBus.log("守护已开启（CPU 常驻循环，息屏后可能不准点）");
+        } else {
+            LogBus.log("守护已在运行，忽略本次启动");
+        }
+    }
+
+    /**
+     * 内核定时器叫醒：跑一轮，然后排下一次。
+     *
+     * WakeLock 从连表一直持到拉取结束。这是整个方案的关键 ——
+     * 闹钟只负责把 CPU 踢醒一次，后面的等待必须自己把 CPU 咬住，
+     * 否则中间任何一次 awaitUntil 都会被系统挂起。
+     */
+    private void runKernelCycle() {
+        if (!cfg.guardOn() || !cfg.kernelTimer()) {
+            LogBus.log("内核定时器：守护已关闭，忽略本次唤醒");
+            CycleAlarm.cancel(this);
+            maybeStopSelf("cycle");
+            return;
+        }
+        if (FlowRuntime.onceRunning() || FlowRuntime.fetchRunning()) {
+            LogBus.log("内核定时器：手动流程正在执行，本轮跳过");
+            CycleAlarm.scheduleNext(this);
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        BoundaryClock.Plan plan = BoundaryClock.plan(now,
+                cfg.intervalMin(), cfg.monitorSec(), cfg.settleMs());
+        long holdMs = plan.ledOffAt - now + 180_000L;
+        PowerManager.WakeLock wake = acquireCycleWake(holdMs);
+        cycleThread = Thread.currentThread();
+        try {
+            String skip = BoundaryClock.skipReason(plan, System.currentTimeMillis());
+            if (skip != null) {
+                LogBus.log("唤醒后" + skip + "，跳过本格（不连表，避免空转）");
+            } else {
+                // 内核模式下「连续监测」没有意义：两轮之间连接会断、灯会灭
+                if (cfg.measureMode() == MeasureMode.CONTINUOUS) {
+                    LogBus.log("内核定时器模式下按「开灯-关灯」执行，连续监测不生效");
+                }
+                onStatus("采样中…");
+                CycleRunner.runOne(this, cfg, plan, GuardFlow.newEngine(cfg), this, false);
+            }
+        } catch (Throwable t) {
+            LogBus.log("内核轮次异常: " + t);
+        } finally {
+            cycleThread = null;
+            // 这一轮可能被「停止」中断过，中断标志必须在这里清掉：
+            // 控制线程是复用的，带着标志回去会让后面的任务一开始就被当成已取消。
+            Thread.interrupted();
+            releaseWake(wake);
+            FlowRuntime.tick();
+        }
+
+        if (cfg.guardOn()) {
+            CycleAlarm.scheduleNext(this);
+            AlarmWatchdog.scheduleNext(this);
+        }
+    }
+
+    private PowerManager.WakeLock acquireCycleWake(long ms) {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm == null) {
+                return null;
+            }
+            PowerManager.WakeLock wl = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK, "AutoSleeper::cycle");
+            wl.setReferenceCounted(false);
+            wl.acquire(Math.max(60_000L, Math.min(ms, 20L * 60L * 1000L)));
+            return wl;
+        } catch (Throwable t) {
+            LogBus.log("获取唤醒锁失败: " + t.getMessage());
+            return null;
+        }
+    }
+
+    private static void releaseWake(PowerManager.WakeLock wake) {
+        if (wake == null) {
+            return;
+        }
+        try {
+            if (wake.isHeld()) {
+                wake.release();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     // ------------------------------------------------------------ 指令处理
@@ -196,8 +347,16 @@ public class GuardService extends Service implements FlowListener {
 
     private void handleStop() {
         LogBus.log("收到停止指令");
+        cfg.setGuardOn(false);
         FloatWindow.hide();
         AlarmWatchdog.cancel(this);
+        CycleAlarm.cancel(this);
+        // 内核轮可能正亮着灯睡在 monitor 秒里，直接掐断才能当场关灯，
+        // 否则用户点了停止还要看灯亮好几分钟。
+        Thread running = cycleThread;
+        if (running != null) {
+            running.interrupt();
+        }
         submit(new Runnable() {
             @Override
             public void run() {
@@ -264,6 +423,12 @@ public class GuardService extends Service implements FlowListener {
             updateNotification(statusText);
             return;
         }
+        // 内核定时器模式下「守护活着」= 闹钟还在，没有线程代表它；
+        // 服务必须常驻，否则每轮都要冷启动进程，又慢又容易被系统拦住。
+        if (cfg.guardOn() && cfg.kernelTimer()) {
+            updateNotification(FlowRuntime.GUARD.equals(flow) ? "守护中（内核定时器）" : statusText);
+            return;
+        }
         LogBus.log("所有流程已结束，停止服务");
         stopForegroundCompat();
         stopSelf();
@@ -291,6 +456,12 @@ public class GuardService extends Service implements FlowListener {
         if (FlowRuntime.anyOtherRunning(flow)) {
             return;
         }
+        // 内核模式下服务是闹钟的宿主：停掉它，下一轮就只能冷启动进程，
+        // 又多几秒误差，还容易被系统的后台限制拦住。手动测一次的成败不该影响守护。
+        if (cfg.guardOn() && cfg.kernelTimer()) {
+            updateNotification(statusText);
+            return;
+        }
         stopForegroundCompat();
         stopSelf();
     }
@@ -314,6 +485,9 @@ public class GuardService extends Service implements FlowListener {
         }
         if (ACTION_STOP.equals(action)) {
             return "正在停止…";
+        }
+        if (ACTION_CYCLE.equals(action)) {
+            return "采样中…";
         }
         return "守护中，等待下次检测";
     }

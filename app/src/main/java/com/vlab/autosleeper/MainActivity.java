@@ -1,6 +1,7 @@
 package com.vlab.autosleeper;
 
 import android.Manifest;
+import android.app.AlarmManager;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -148,6 +149,7 @@ public class MainActivity extends AppCompatActivity {
         Button btnBattery = findViewById(R.id.btnBattery);
         Button btnHistory = findViewById(R.id.btnHistory);
         Button btnOverlayPerm = findViewById(R.id.btnOverlayPerm);
+        Button btnExact = findViewById(R.id.btnExact);
 
         btnStart.setOnClickListener(v -> {
             if (!prepare()) {
@@ -206,6 +208,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnBattery.setOnClickListener(v -> requestIgnoreBattery());
         btnHistory.setOnClickListener(v -> showHistory());
+        btnExact.setOnClickListener(v -> requestExactAlarm());
 
         btnOverlayPerm.setOnClickListener(v -> {
             try {
@@ -311,12 +314,25 @@ public class MainActivity extends AppCompatActivity {
     // ------------------------------------------------------------ 状态
 
     private void refreshStatus() {
-        boolean guarding = FlowRuntime.guardRunning();
+        // 内核模式下没有常驻线程，守护是否活着只能看持久化的开关；
+        // CPU 循环模式下线程在不在才是真相。
+        boolean guarding = cfg.kernelTimer() ? cfg.guardOn() : FlowRuntime.guardRunning();
         boolean measuring = FlowRuntime.onceRunning();
 
         if (guarding) {
-            tvStatus.setText("守护运行中（" + cfg.measureMode().label()
-                    + " · " + cfg.judgeKind().label() + "）");
+            String text = "守护运行中（" + (cfg.kernelTimer() ? "内核定时器" : "CPU 循环")
+                    + " · " + cfg.measureMode().label()
+                    + " · " + cfg.judgeKind().label() + "）";
+            // 内核模式下「守护开着」和「闹钟真的排上了」是两件事。
+            // 把已排定的时刻亮出来，链断了（比如被系统清掉）能一眼看出来。
+            long at = cfg.kernelTimer() ? cfg.cycleAt() : 0L;
+            if (at > 0) {
+                text += "\n下次唤醒 " + SlotMath.clockLabel(at);
+            }
+            if (cfg.kernelTimer() && !exactAlarmOk()) {
+                text += "\n注意：精确闹钟未授权，唤醒可能推迟几分钟";
+            }
+            tvStatus.setText(text);
         } else if (measuring) {
             tvStatus.setText("单次测量中…");
         } else {
@@ -391,6 +407,29 @@ public class MainActivity extends AppCompatActivity {
             } catch (Throwable ignored) {
                 toast("请手动在系统设置里允许后台运行");
             }
+        }
+    }
+
+    /** 内核定时器靠精确闹钟，Android 12 起要单独授权，否则系统会把它推迟几分钟。 */
+    private boolean exactAlarmOk() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return true;
+        }
+        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+        return am == null || am.canScheduleExactAlarms();
+    }
+
+    private void requestExactAlarm() {
+        if (exactAlarmOk()) {
+            toast("精确闹钟已授权");
+            return;
+        }
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Throwable t) {
+            toast("请到系统设置里允许「闹钟和提醒」");
         }
     }
 

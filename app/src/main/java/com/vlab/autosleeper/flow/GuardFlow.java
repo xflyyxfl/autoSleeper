@@ -3,34 +3,26 @@ package com.vlab.autosleeper.flow;
 import android.content.Context;
 
 import com.vlab.autosleeper.LogBus;
-import com.vlab.autosleeper.band.AbortedException;
-import com.vlab.autosleeper.band.BandException;
-import com.vlab.autosleeper.band.BandSession;
 import com.vlab.autosleeper.core.BoundaryClock;
 import com.vlab.autosleeper.core.JudgeEngine;
 import com.vlab.autosleeper.core.MeasureMode;
 import com.vlab.autosleeper.core.SlotMath;
 import com.vlab.autosleeper.data.Config;
-import com.vlab.autosleeper.task.OpResult;
-import com.vlab.autosleeper.task.Task;
-import com.vlab.autosleeper.task.TaskContext;
-import com.vlab.autosleeper.task.TaskRunner;
-import com.vlab.autosleeper.task.Tasks;
 
-import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * 守护流程：等到开灯点 → 连表 → 开灯 → 跨整点关灯 → 拉曲线 → 判定 → 发布。
+ * CPU 常驻循环守护：线程一直醒着，用 Thread.sleep 等到每轮的开灯点。
  *
- * 与单次测量的区别只在「时间怎么安排」，后面半段用的是同一批任务。
+ * 这是「非内核定时器」模式。它的特点要说清楚：息屏、系统进入 Doze 之后，
+ * CPU 会被挂起，Thread.sleep 到点也叫不醒它 —— 于是开灯、关灯、拉取都会推迟到
+ * 下次被唤醒（一般是看门狗或用户点亮屏幕）。这是这类实现的固有限制，
+ * 也是为何默认改用 {@link CycleAlarm} 的内核定时器。
  *
- * 停止语义已修正：{@link #runCycle} 被 interrupt 时会抛 {@link AbortedException}，
- * 由 finally 负责关灯并关闭会话，绝不会在「已停止」之后还去点灯。
+ * 一轮的具体动作在 {@link CycleRunner}，这里只负责「什么时候开始下一轮」。
  */
 public final class GuardFlow implements Runnable {
 
-    private static final long CONNECT_TIMEOUT_MS = 15000L;
     /** 等待时每次最多睡多久，保证 interrupt 能被及时响应。 */
     private static final long SLEEP_SLICE_MS = 3000L;
 
@@ -39,19 +31,18 @@ public final class GuardFlow implements Runnable {
     private final FlowListener listener;
 
     public GuardFlow(Context app, Config cfg, FlowListener listener) {
-        this.app = app;
+        this.app = app.getApplicationContext();
         this.cfg = cfg;
         this.listener = listener;
     }
 
     @Override
     public void run() {
-        JudgeEngine engine = new JudgeEngine(
-                JudgeEngine.strategyFor(cfg.judgeKind(), cfg.threshold(), cfg.dropBpm(),
-                        cfg.baseline(), cfg.threshold()),
-                cfg.confirmRounds());
+        JudgeEngine engine = newEngine(cfg);
+        boolean keepLedOn = cfg.measureMode() == MeasureMode.CONTINUOUS;
 
-        LogBus.log(String.format(Locale.US, "开始守护：每 %d 分钟一轮，每轮亮灯 %d 秒，判定=%s",
+        LogBus.log(String.format(Locale.US,
+                "开始守护（CPU 常驻循环）：每 %d 分钟一轮，每轮亮灯 %d 秒，判定=%s",
                 cfg.intervalMin(), cfg.monitorSec(), cfg.judgeKind().label()));
         listener.onGuardChanged(true);
 
@@ -60,7 +51,7 @@ public final class GuardFlow implements Runnable {
                 FlowRuntime.tick();
 
                 BoundaryClock.Plan plan = BoundaryClock.plan(System.currentTimeMillis(),
-                        cfg.intervalMin(), cfg.monitorSec());
+                        cfg.intervalMin(), cfg.monitorSec(), cfg.settleMs());
                 long wait = plan.connectAt - System.currentTimeMillis();
                 if (wait > 0) {
                     String when = SlotMath.clockLabel(plan.ledOnAt);
@@ -80,10 +71,11 @@ public final class GuardFlow implements Runnable {
                     continue;
                 }
 
-                runCycle(engine, plan);
+                CycleRunner.runOne(app, cfg, plan, engine, listener, keepLedOn);
+                if (Thread.currentThread().isInterrupted()) {
+                    break;
+                }
             }
-        } catch (AbortedException e) {
-            LogBus.log("守护被取消");
         } catch (Throwable t) {
             LogBus.log("守护异常退出: " + t);
         } finally {
@@ -93,64 +85,14 @@ public final class GuardFlow implements Runnable {
         }
     }
 
-    /** 一轮：连表 → 开灯 → 跨整点关灯 → 拉取判定。 */
-    private void runCycle(JudgeEngine engine, BoundaryClock.Plan plan) throws AbortedException {
-        final boolean continuous = cfg.measureMode() == MeasureMode.CONTINUOUS;
-
-        TaskContext ctx = new TaskContext(app, cfg);
-        ctx.engine = engine;
-        ctx.ledOnAt = plan.ledOnAt;
-        ctx.ledOffAt = plan.ledOffAt;
-
-        BandSession session = null;
-        boolean ledOn = false;
-        try {
-            try {
-                session = BandSession.open(app, cfg.addr(), CONNECT_TIMEOUT_MS);
-                ctx.session = session;
-
-                session.awaitUntil(plan.ledOnAt);
-                session.ledOn();
-                ledOn = true;
-                listener.onStatus("采样中…");
-                LogBus.log(continuous
-                        ? "连续模式：心率灯保持开启，不关灯"
-                        : String.format(Locale.US, "开灯，保持 %d 秒，整点后关闭",
-                        plan.ledSeconds()));
-
-                session.awaitUntil(plan.ledOffAt);
-                if (!continuous) {
-                    session.ledOff();
-                    ledOn = false;
-                }
-                FlowRuntime.tick();
-
-                listener.onStatus("读取心率曲线…");
-                OpResult result = TaskRunner.run(ctx, Arrays.<Task>asList(
-                        new Tasks.FetchPulse(),
-                        new Tasks.Judge(engine),
-                        new Tasks.Publish(),
-                        new Tasks.AutoLock()));
-                LogBus.log("本轮结果: " + result.code + " " + result.message);
-            } catch (BandException e) {
-                LogBus.log("本轮失败: " + e.getMessage());
-            }
-        } finally {
-            boolean stopping = Thread.currentThread().isInterrupted();
-            if (session != null) {
-                // 只要灯还亮着且（已停止 或 不是连续模式），就负责关掉，避免整夜亮灯
-                if (ledOn && (!continuous || stopping)) {
-                    try {
-                        session.ledOff();
-                        LogBus.log("收尾：关灯");
-                    } catch (Throwable ignored) {
-                    }
-                }
-                session.close();
-            }
-            ctx.session = null;
-            FlowRuntime.tick();
-        }
+    /** 按配置造引擎，并把跨进程保留的连续确认状态接回来。 */
+    public static JudgeEngine newEngine(Config cfg) {
+        JudgeEngine engine = new JudgeEngine(
+                JudgeEngine.strategyFor(cfg.judgeKind(), cfg.threshold(), cfg.dropBpm(),
+                        cfg.baseline(), cfg.threshold()),
+                cfg.confirmRounds());
+        engine.restore(cfg.gateStreak(), cfg.gateLatched());
+        return engine;
     }
 
     private void sleepQuiet(long ms) {

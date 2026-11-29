@@ -35,6 +35,7 @@ final class ConfigBinder {
 
         intField(a, R.id.etInterval, ConfigSpec.INTERVAL_MIN);
         intField(a, R.id.etMonitor, ConfigSpec.MONITOR_SEC);
+        intField(a, R.id.etSettle, ConfigSpec.SETTLE_SEC);
         intField(a, R.id.etThreshold, ConfigSpec.THRESHOLD);
         intField(a, R.id.etHold, ConfigSpec.HOLD_SLOTS);
         intField(a, R.id.etConfirm, ConfigSpec.CONFIRM_ROUNDS);
@@ -43,6 +44,7 @@ final class ConfigBinder {
         seekField(a, R.id.sbX, ConfigSpec.FLOAT_X, 0);
         seekField(a, R.id.sbY, ConfigSpec.FLOAT_Y, 0);
 
+        boolField(a, R.id.cbKernel, ConfigSpec.KERNEL_TIMER);
         boolField(a, R.id.cbAutoLock, ConfigSpec.AUTO_LOCK);
         boolField(a, R.id.cbBoot, ConfigSpec.RESUME_ON_BOOT);
         boolField(a, R.id.cbFloat, ConfigSpec.FLOAT_ENABLED);

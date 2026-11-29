@@ -7,74 +7,62 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 
-import com.vlab.autosleeper.flow.FlowRuntime;
+import com.vlab.autosleeper.core.SlotMath;
+import com.vlab.autosleeper.data.Config;
 
 import java.util.Locale;
 
 /**
- * 定时看门狗：每 5 分钟检查守护是否还活着，不在就拉起来；线程卡死就重启。
+ * 闹钟链看门狗。只在内核定时器模式下启用。
  *
- * Doze 下普通 setRepeating 会被冻结，这里用 setExactAndAllowWhileIdle
- * （权限不足时退回 setAndAllowWhileIdle），保证熄屏后仍能唤醒一次。
+ * 它不负责「唤醒 CPU 去干活」——那是 {@link CycleAlarm} 的事。
+ * 它只做一件事：确认下一轮闹钟还在。系统清后台、清理应用、时区跳变都可能
+ * 让闹钟链断掉，断掉之后 App 会静默地永远不再采样，界面上却还显示「守护中」。
  *
- * 状态查询改走 {@link FlowRuntime}：睡眠状态和线程都由流程层统一持有，
- * 看门狗不再依赖 Service 里的静态字段。
+ * CPU 常驻循环模式不用它：那种模式下锁屏后本来就不该工作，
+ * 强行唤醒反而违背用户的选择。
  */
 public class AlarmWatchdog extends BroadcastReceiver {
 
     public static final String ACTION = "com.vlab.autosleeper.action.WATCHDOG";
-    private static final long PERIOD = 5 * 60 * 1000L;
-    /** 采样线程超过 3 分钟没心跳就认定卡死。 */
-    private static final long STUCK = 3 * 60 * 1000L;
+
+    /** 检查周期。比最短间隔（1 分钟）宽裕得多，只用来兜底断链。 */
+    private static final long PERIOD = 10 * 60 * 1000L;
+    /** 已排的唤醒时刻过去这么久还没兑现，就认为闹钟丢了。 */
+    private static final long STALE_MS = 3 * 60 * 1000L;
 
     @Override
     public void onReceive(Context c, Intent intent) {
         if (intent == null || !ACTION.equals(intent.getAction())) {
             return;
         }
-        LogBus.log("看门狗检查");
         try {
-            if (!FlowRuntime.guardRunning()) {
-                LogBus.log("守护不在运行，看门狗重新拉起");
-                start(c, GuardService.ACTION_START);
-            } else {
-                long tick = FlowRuntime.lastTick();
-                long age = tick > 0 ? System.currentTimeMillis() - tick : 0L;
-                if (age > STUCK) {
-                    LogBus.log(String.format(Locale.US,
-                            "采样线程 %d 秒无心跳，强制重启", age / 1000L));
-                    start(c, GuardService.ACTION_RESTART);
-                }
+            Config cfg = new Config(c);
+            if (!cfg.guardOn() || !cfg.kernelTimer()) {
+                return;
             }
+            long planned = cfg.cycleAt();
+            long now = System.currentTimeMillis();
+            if (planned > now - STALE_MS) {
+                return;
+            }
+            LogBus.log(String.format(Locale.US,
+                    "看门狗：闹钟链断了（计划 %s），重排",
+                    planned <= 0 ? "无" : SlotMath.clockLabel(planned)));
+            CycleAlarm.scheduleNext(c);
         } catch (Throwable t) {
             LogBus.log("看门狗异常: " + t.getMessage());
+        } finally {
+            scheduleNext(c);
         }
-        // 每次触发都排下一次，保证链不断
-        scheduleNext(c);
-    }
-
-    private static void start(Context c, String action) {
-        Intent s = new Intent(c, GuardService.class);
-        s.setAction(action);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            c.startForegroundService(s);
-        } else {
-            c.startService(s);
-        }
-    }
-
-    private static PendingIntent pi(Context c) {
-        Intent i = new Intent(c, AlarmWatchdog.class);
-        i.setAction(ACTION);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PendingIntent.FLAG_IMMUTABLE;
-        }
-        return PendingIntent.getBroadcast(c, 771, i, flags);
     }
 
     public static void scheduleNext(Context c) {
         try {
+            Config cfg = new Config(c);
+            if (!cfg.guardOn() || !cfg.kernelTimer()) {
+                return;
+            }
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) {
                 return;
@@ -100,5 +88,15 @@ public class AlarmWatchdog extends BroadcastReceiver {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static PendingIntent pi(Context c) {
+        Intent i = new Intent(c, AlarmWatchdog.class);
+        i.setAction(ACTION);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getBroadcast(c, 771, i, flags);
     }
 }

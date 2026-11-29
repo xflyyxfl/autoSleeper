@@ -128,6 +128,23 @@ public final class Config {
         writeStr(ConfigSpec.MEASURE_KIND, mode == null ? MeasureMode.PULSE.name() : mode.name());
     }
 
+    /** 关灯后等多久再拉曲线（毫秒）。 */
+    public long settleMs() {
+        return readInt(ConfigSpec.SETTLE_SEC) * 1000L;
+    }
+
+    public void setSettleSec(int value) {
+        writeInt(ConfigSpec.SETTLE_SEC, value);
+    }
+
+    public boolean kernelTimer() {
+        return readBool(ConfigSpec.KERNEL_TIMER);
+    }
+
+    public void setKernelTimer(boolean value) {
+        writeBool(ConfigSpec.KERNEL_TIMER, value);
+    }
+
     // ------------------------------------------------------------ 判定
 
     public JudgeKind judgeKind() {
@@ -240,6 +257,49 @@ public final class Config {
 
     public void resetBaseline() {
         sp.edit().remove("baseline").apply();
+    }
+
+    // ------------------------------------------------------------ 运行状态
+    //
+    // 这些不是用户参数，而是「进程被杀之后还得记得住」的状态，
+    // 所以不走 ConfigSpec，也就可以随时被系统回收进程而不丢。
+
+    /** 守护是否处于「开启」状态。内核定时器模式下没有常驻线程，只能靠这个标志。 */
+    public boolean guardOn() {
+        return sp.getBoolean("guardOn", false);
+    }
+
+    public void setGuardOn(boolean value) {
+        sp.edit().putBoolean("guardOn", value).apply();
+    }
+
+    /** 连续确认闸门已累计的轮数，跨进程保留，否则每轮重建引擎后永远凑不满确认轮数。 */
+    public int gateStreak() {
+        return sp.getInt("gateStreak", 0);
+    }
+
+    /** 已判睡的锁存状态，同样要跨轮保留。 */
+    public boolean gateLatched() {
+        return sp.getBoolean("gateLatched", false);
+    }
+
+    public void saveGate(int streak, boolean latched) {
+        sp.edit().putInt("gateStreak", Math.max(0, streak))
+                .putBoolean("gateLatched", latched)
+                .apply();
+    }
+
+    public void resetGate() {
+        sp.edit().putInt("gateStreak", 0).putBoolean("gateLatched", false).apply();
+    }
+
+    /** 已排定的下一轮唤醒时刻，0 表示没排。看门狗靠它判断闹钟链是否断了。 */
+    public long cycleAt() {
+        return sp.getLong("cycleAt", 0L);
+    }
+
+    public void setCycleAt(long value) {
+        sp.edit().putLong("cycleAt", Math.max(0L, value)).apply();
     }
 
     // ------------------------------------------------------------ 迁移

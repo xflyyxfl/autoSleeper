@@ -62,4 +62,15 @@ public final class ConsecutiveGate {
         streak = 0;
         latched = false;
     }
+
+    /**
+     * 恢复上一次运行留下的计数。
+     *
+     * 内核定时器模式下每轮都是「新建引擎 → 跑一轮 → 进程可以睡/被杀」，
+     * 不把这个计数存下来的话，确认轮数永远停在 1。
+     */
+    public void restore(int streak, boolean latched) {
+        this.streak = Math.max(0, Math.min(need, streak));
+        this.latched = latched && this.streak >= need;
+    }
 }

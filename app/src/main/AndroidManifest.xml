@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 看门狗定时唤醒，Doze 下仍能拉起服务 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Android 13 起 SCHEDULE_EXACT_ALARM 默认不授予，会让内核定时器退化成不精确闹钟。
+         自用 App 直接声明 USE_EXACT_ALARM 由系统自动授予（上架 Play 需审核此项）。 -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- 蓝牙 LE 特性声明（可选，用于应用商店过滤） -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
@@ -70,6 +73,15 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 内核定时器：每轮由精确闹钟叫醒。没这里注册，内核模式根本不会触发 -->
+        <receiver
+            android:name=".CycleAlarm"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.vlab.autosleeper.action.CYCLE" />
             </intent-filter>
         </receiver>
 

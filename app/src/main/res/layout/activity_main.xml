@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  排版原则：一屏能看完优先。
+  参数两行三列、开关两列、按钮按功能成组，不再让一个按钮独占一行。
+-->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -8,56 +12,71 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="14dp">
 
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/status_idle"
-            android:textSize="18sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvNow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:text="--"
             android:textSize="13sp" />
 
         <com.vlab.autosleeper.HeartChartView
             android:id="@+id/chart"
             android:layout_width="match_parent"
-            android:layout_height="180dp"
-            android:layout_marginTop="10dp" />
+            android:layout_height="170dp"
+            android:layout_marginTop="8dp" />
 
         <TextView
             android:id="@+id/tvChartInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="3dp"
             android:text="还没有数据"
             android:textSize="11sp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/hint_addr"
-            android:textSize="13sp" />
-
-        <EditText
-            android:id="@+id/etAddr"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:inputType="text"
-            android:singleLine="true"
-            android:text="78:02:B7:6F:21:0B" />
+        <!-- ================= 手环 ================= -->
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/hint_addr"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etAddr"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:inputType="text"
+                android:singleLine="true"
+                android:text="78:02:B7:6F:21:0B"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- ================= 参数：第一行 ================= -->
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
             <LinearLayout
@@ -70,39 +89,66 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/label_interval"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <EditText
                     android:id="@+id/etInterval"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="42dp"
                     android:inputType="number"
                     android:singleLine="true"
-                    android:text="10" />
+                    android:text="10"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/label_monitor"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <EditText
                     android:id="@+id/etMonitor"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="42dp"
                     android:inputType="number"
                     android:singleLine="true"
-                    android:text="240" />
+                    android:text="240"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/label_settle"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/etSettle"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:inputType="number"
+                    android:singleLine="true"
+                    android:text="1"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <!-- ================= 参数：第二行 ================= -->
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -119,251 +165,357 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/label_threshold"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <EditText
                     android:id="@+id/etThreshold"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="42dp"
                     android:inputType="number"
                     android:singleLine="true"
-                    android:text="55" />
+                    android:text="55"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/label_hold"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <EditText
                     android:id="@+id/etHold"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="42dp"
                     android:inputType="number"
                     android:singleLine="true"
-                    android:text="2" />
+                    android:text="2"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/label_confirm"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <EditText
                     android:id="@+id/etConfirm"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="42dp"
                     android:inputType="number"
                     android:singleLine="true"
-                    android:text="2" />
+                    android:text="2"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/cbContinuous"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="@string/label_continuous" />
-
-        <CheckBox
-            android:id="@+id/cbBaseline"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/label_baseline" />
-
-        <CheckBox
-            android:id="@+id/cbAutoLock"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/label_autolock" />
-
-        <CheckBox
-            android:id="@+id/cbBoot"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/label_boot" />
-
-        <CheckBox
-            android:id="@+id/cbFloat"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/label_float" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/label_alpha"
-            android:textSize="12sp" />
-
-        <SeekBar
-            android:id="@+id/sbAlpha"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="80" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/label_posx"
-            android:textSize="12sp" />
-
-        <SeekBar
-            android:id="@+id/sbX"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="1000" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/label_posy"
-            android:textSize="12sp" />
-
-        <SeekBar
-            android:id="@+id/sbY"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="1000" />
-
-        <Button
-            android:id="@+id/btnOverlayPerm"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/btn_overlay" />
+        <!-- ================= 开关：两列 ================= -->
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/cbKernel"
+                style="@style/CbCompact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/label_kernel" />
+
+            <CheckBox
+                android:id="@+id/cbAutoLock"
+                style="@style/CbCompact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/label_autolock" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/cbBoot"
+                style="@style/CbCompact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/label_boot" />
+
+            <CheckBox
+                android:id="@+id/cbFloat"
+                style="@style/CbCompact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/label_float" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/cbContinuous"
+                style="@style/CbCompact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/label_continuous" />
+
+            <CheckBox
+                android:id="@+id/cbBaseline"
+                style="@style/CbCompact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/label_baseline" />
+        </LinearLayout>
+
+        <!-- ================= 悬浮球 ================= -->
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:text="@string/label_alpha"
+                android:textSize="11sp" />
+
+            <SeekBar
+                android:id="@+id/sbAlpha"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:max="80" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:text="@string/label_posx"
+                android:textSize="11sp" />
+
+            <SeekBar
+                android:id="@+id/sbX"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:max="1000" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:text="@string/label_posy"
+                android:textSize="11sp" />
+
+            <SeekBar
+                android:id="@+id/sbY"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:max="1000" />
+        </LinearLayout>
+
+        <!-- ================= 操作：按用途成组 ================= -->
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnStart"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
                 android:layout_weight="1"
                 android:text="@string/btn_start" />
 
             <Button
                 android:id="@+id/btnStop"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_stop" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnTest"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_weight="1"
                 android:text="@string/btn_test" />
 
             <Button
                 android:id="@+id/btnStopOnce"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_stop_once" />
 
             <Button
                 android:id="@+id/btnFetch"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_fetch" />
 
             <Button
                 android:id="@+id/btnLock"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_lock_now" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btnAdmin"
+                android:id="@+id/btnOverlayPerm"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1.2"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:text="@string/btn_overlay" />
+
+            <Button
+                android:id="@+id/btnAdmin"
+                style="@style/BtnCompact"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_admin" />
 
             <Button
-                android:id="@+id/btnPair"
+                android:id="@+id/btnBattery"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
+                android:text="@string/btn_battery" />
+
+            <Button
+                android:id="@+id/btnExact"
+                style="@style/BtnCompact"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="@string/btn_exact" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPair"
+                style="@style/BtnCompact"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
                 android:text="@string/btn_pair" />
 
             <Button
-                android:id="@+id/btnClear"
+                android:id="@+id/btnHistory"
+                style="@style/BtnCompact"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
+                android:text="@string/btn_history" />
+
+            <Button
+                android:id="@+id/btnClear"
+                style="@style/BtnCompact"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_clear" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnBattery"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/btn_battery" />
-
-        <Button
-            android:id="@+id/btnHistory"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/btn_history" />
+        <!-- ================= 日志 ================= -->
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:text="运行日志"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/tvLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:background="@color/log_bg"
             android:fontFamily="monospace"
-            android:minHeight="200dp"
+            android:minHeight="180dp"
             android:padding="8dp"
             android:textColor="@color/log_fg"
             android:textIsSelectable="true"

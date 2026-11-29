@@ -24,6 +24,12 @@ public class BootReceiver extends BroadcastReceiver {
         if (!cfg.resumeOnBoot()) {
             return;
         }
+        // 只看「开机自恢复」开关不够：用户上次可能是主动停掉守护的，
+        // 那样重启后再自动开起来等于推翻了他的操作。
+        if (!cfg.guardOn()) {
+            LogBus.log("开机完成，但上次守护是关闭状态，不自动恢复");
+            return;
+        }
         LogBus.log("开机完成，恢复守护服务");
         try {
             Intent s = new Intent(c, GuardService.class);

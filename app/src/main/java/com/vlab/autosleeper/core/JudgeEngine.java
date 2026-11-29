@@ -70,4 +70,13 @@ public final class JudgeEngine {
         gate.reset();
         strategy.reset();
     }
+
+    /** 恢复跨进程保留的连续确认状态。 */
+    public void restore(int streak, boolean latched) {
+        gate.restore(streak, latched);
+    }
+
+    public boolean latched() {
+        return gate.latched();
+    }
 }
