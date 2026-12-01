@@ -38,6 +38,8 @@ public final class PulseRepository {
     private static volatile Verdict sVerdict;
     private static volatile boolean sSleeping;
     private static volatile long sUpdatedAt;
+    /** 当前显示的是不是历史存档，而不是刚拉到的实时曲线。 */
+    private static volatile boolean sHistoryView;
 
     private PulseRepository() {
     }
@@ -61,12 +63,17 @@ public final class PulseRepository {
         return sUpdatedAt;
     }
 
+    public static boolean isHistoryView() {
+        return sHistoryView;
+    }
+
     public static void publishTable(PulseTable table) {
         if (table == null) {
             return;
         }
         sTable = table;
         sUpdatedAt = System.currentTimeMillis();
+        sHistoryView = false;
     }
 
     public static void publishVerdict(Verdict verdict, boolean sleeping) {
@@ -114,7 +121,8 @@ public final class PulseRepository {
     }
 
     /**
-     * 从磁盘读回曲线（内存里已有数据时不动，避免用旧文件盖掉新数据）。
+     * 从磁盘读回当天（或最近一天）曲线。
+     * 内存里已有数据时不动，避免用旧文件盖掉刚拉到的新数据。
      *
      * @return 是否真的读到了东西
      */
@@ -122,16 +130,53 @@ public final class PulseRepository {
         if (!sTable.isEmpty()) {
             return false;
         }
-        try {
-            File dir = dir(c);
-            File f = new File(dir, dayName(System.currentTimeMillis()) + ".csv");
-            if (!f.exists()) {
-                f = latest(dir);
-            }
-            if (f == null || !f.exists()) {
-                return false;
-            }
+        File f = todayOrLatest(c);
+        PulseTable table = readFile(f);
+        if (table == null || table.isEmpty()) {
+            return false;
+        }
+        publishTable(table);
+        LogBus.log("已从磁盘恢复 " + f.getName() + " 的 " + table.validCount() + " 格曲线");
+        return true;
+    }
 
+    /**
+     * 把指定的历史存档载入为当前显示的曲线。点历史列表某一项时走这里。
+     *
+     * 只有显示用的内存表被替换，磁盘上的当天存档不动；
+     * 下一次真实拉取会自然覆盖回实时曲线。
+     */
+    public static synchronized boolean load(Context c, File f) {
+        PulseTable table = readFile(f);
+        if (table == null || table.isEmpty()) {
+            LogBus.log("历史曲线读取失败: " + (f == null ? "没有文件" : f.getName()));
+            return false;
+        }
+        publishTable(table);
+        // 历史表没有对应的判定结果，清掉上一张实时表的判定，免得显示串味
+        publishVerdict(null, false);
+        sHistoryView = true;
+        LogBus.log("已载入历史曲线 " + f.getName() + "（" + table.validCount() + " 格）");
+        return true;
+    }
+
+    /** 回到今天/最近一天的存档。与 restore 不同，这里强制覆盖当前显示。 */
+    public static synchronized boolean loadLatest(Context c) {
+        return load(c, todayOrLatest(c));
+    }
+
+    private static File todayOrLatest(Context c) {
+        File dir = dir(c);
+        File f = new File(dir, dayName(System.currentTimeMillis()) + ".csv");
+        return f.exists() ? f : latest(dir);
+    }
+
+    /** 解析一个存档文件；失败返回 null，不抛给调用方。 */
+    private static PulseTable readFile(File f) {
+        if (f == null || !f.exists()) {
+            return null;
+        }
+        try {
             int[] slots = SlotMath.emptySlots();
             int watchHour = -1;
             int watchMinute = -1;
@@ -168,18 +213,11 @@ public final class PulseRepository {
             } finally {
                 br.close();
             }
-
-            PulseTable table = PulseTable.restore(slots, watchHour, watchMinute,
+            return PulseTable.restore(slots, watchHour, watchMinute,
                     System.currentTimeMillis());
-            if (table.isEmpty()) {
-                return false;
-            }
-            publishTable(table);
-            LogBus.log("已从磁盘恢复 " + f.getName() + " 的 " + table.validCount() + " 格曲线");
-            return true;
         } catch (Throwable t) {
             LogBus.log("读取历史曲线失败: " + t);
-            return false;
+            return null;
         }
     }
 

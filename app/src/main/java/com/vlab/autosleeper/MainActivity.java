@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -357,7 +358,8 @@ public class MainActivity extends AppCompatActivity {
         if (PulseRepository.updatedAt() > 0) {
             ageMin = (System.currentTimeMillis() - PulseRepository.updatedAt()) / 60000L;
         }
-        tvChartInfo.setText(String.format(Locale.US,
+        tvChartInfo.setText((PulseRepository.isHistoryView() ? "历史存档 · " : "")
+                + String.format(Locale.US,
                 "共 %d 格有效（每格 %d 分钟）· 手表时间 %s · %d 分钟前读取",
                 table.validCount(), SlotMath.SLOT_MINUTES, table.watchLabel(), ageMin));
 
@@ -435,7 +437,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showHistory() {
-        java.io.File[] files = PulseRepository.history(this);
+        final java.io.File[] files = PulseRepository.history(this);
         if (files.length == 0) {
             toast("还没有保存过曲线");
             return;
@@ -446,7 +448,25 @@ public class MainActivity extends AppCompatActivity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("本地存档（" + files.length + " 天）")
-                .setItems(items, null)
+                .setItems(items, (dialog, which) -> {
+                    if (which < 0 || which >= files.length) {
+                        return;
+                    }
+                    if (PulseRepository.load(this, files[which])) {
+                        toast("已载入 " + files[which].getName());
+                        refreshStatus();
+                    } else {
+                        toast("这个存档读不出来");
+                    }
+                })
+                .setNeutralButton("回到最新", (dialog, which) -> {
+                    if (PulseRepository.loadLatest(this)) {
+                        toast("已回到最新曲线");
+                        refreshStatus();
+                    } else {
+                        toast("没有可读取的曲线");
+                    }
+                })
                 .setPositiveButton("关闭", null)
                 .show();
     }
@@ -554,6 +574,19 @@ public class MainActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         renderLogIfChanged();
+        refreshStatus();
+    }
+
+    /**
+     * 折叠屏展开/折叠：Manifest 声明了 configChanges，Activity 不重建，
+     * 但悬浮球的 lp.x/lp.y 是按旧屏幕算的绝对像素，必须按新尺寸重新摆位。
+     */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (cfg != null && cfg.floatEnabled() && FloatWindow.hasPermission(this)) {
+            FloatWindow.reposition(this);
+        }
         refreshStatus();
     }
 

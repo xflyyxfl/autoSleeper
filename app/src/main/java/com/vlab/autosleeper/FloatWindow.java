@@ -39,7 +39,16 @@ public class FloatWindow {
 
     @SuppressLint("InflateParams")
     public static synchronized void show(Context c) {
-        if (view != null || !hasPermission(c)) {
+        if (view != null) {
+            if (view.isAttachedToWindow()) {
+                return;
+            }
+            // 静态引用还在，但系统已经把窗口摘掉了。
+            // 折叠屏改屏幕尺寸、ROM 回收窗口 token 都会这样；不清掉的话
+            // 这里会一直直接 return，悬浮球就再也回不来了。
+            hide();
+        }
+        if (!hasPermission(c)) {
             return;
         }
         Context app = c.getApplicationContext();
@@ -153,6 +162,44 @@ public class FloatWindow {
         try {
             view.refresh();
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 屏幕尺寸/密度变了之后重新摆位。
+     *
+     * 折叠屏展开折叠时系统会改 WindowManager 的可用区域，旧 lp.x/lp.y 是绝对像素，
+     * 屏幕一小就可能落到可视区外，看起来就像「球消失了」。
+     *
+     * 顺带处理窗口被摘掉的情况：isAttachedToWindow() 为 false 时重建，
+     * 而不是被 show() 里那个「view 非空就返回」的判断挡住。
+     */
+    public static synchronized void reposition(Context c) {
+        if (view == null || wm == null || lp == null) {
+            if (new Config(c).floatEnabled()) {
+                show(c);
+            }
+            return;
+        }
+        if (!view.isAttachedToWindow()) {
+            hide();
+            show(c);
+            return;
+        }
+        cfg = new Config(c);
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        ballSize = Math.round(dm.density * 48);
+        try {
+            lp.width = ballSize;
+            lp.height = ballSize;
+            applyPosition(c);
+            lp.alpha = cfg.floatAlpha() / 100f;
+            wm.updateViewLayout(view, lp);
+            view.refresh();
+        } catch (Throwable t) {
+            LogBus.log("悬浮球适配屏幕失败，重建: " + t.getMessage());
+            hide();
+            show(c);
         }
     }
 
