@@ -11,13 +11,20 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 曲线的唯一缓存与归档处。
@@ -162,7 +169,12 @@ public final class PulseRepository {
 
     /** 回到今天/最近一天的存档。与 restore 不同，这里强制覆盖当前显示。 */
     public static synchronized boolean loadLatest(Context c) {
-        return load(c, todayOrLatest(c));
+        boolean ok = load(c, todayOrLatest(c));
+        if (ok) {
+            // 「回到最新」之后就不该再标成历史存档，否则信息栏一直挂着历史字样
+            sHistoryView = false;
+        }
+        return ok;
     }
 
     private static File todayOrLatest(Context c) {
@@ -281,6 +293,224 @@ public final class PulseRepository {
                     f.getName().replace(".csv", ""), n, min, max, watch);
         } catch (Throwable t) {
             return f.getName() + "   读取失败";
+        }
+    }
+
+    // ------------------------------------------------------------ 存档导出 / 导入
+    //
+    // 卸载时会连 /data/data/<pkg>/files 整个删掉，App 没有任何办法阻止，
+    // allowBackup 也救不回来（卸载会连带清除该包的备份）。
+    // 所以只能靠「另存一份到用户自己看得到的地方」。
+    //
+    // 走系统文件选择器（SAF）而不是自己写公共目录：不需要任何存储权限，
+    // Android 7 到 14 行为一致，用户还能自己挑存哪儿、发给谁。
+
+    private static final String ARCHIVE_HEAD = "#autoSleeper-archive v1";
+    private static final String DAY_TAG = "##day ";
+
+    /** 导出时的默认文件名。 */
+    public static String archiveName() {
+        return "autoSleeper-pulse-" + dayName(System.currentTimeMillis()) + ".txt";
+    }
+
+    /**
+     * 把所有天存档拼成一个文本流，按天分段、内容原样照抄：
+     * <pre>
+     * #autoSleeper-archive v1
+     * ##day 2026-11-30
+     * #watch=10:30 valid=88 cur=140 saved=...
+     * 12,55
+     * 13,54
+     * ##day 2026-12-01
+     * ...
+     * </pre>
+     * 不重新编码，导入时能原封不动写回去。
+     *
+     * @return 导出的天数
+     */
+    public static synchronized int exportAll(Context c, OutputStream out) throws IOException {
+        File[] files = history(c);
+        Writer w = new OutputStreamWriter(out, StandardCharsets.UTF_8);
+        w.write(ARCHIVE_HEAD);
+        w.write('\n');
+        for (int i = 0; i < files.length; i++) {
+            w.write(DAY_TAG + files[i].getName().replace(".csv", ""));
+            w.write('\n');
+            BufferedReader br = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(files[i]), StandardCharsets.UTF_8));
+            try {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    w.write(line);
+                    w.write('\n');
+                }
+            } finally {
+                br.close();
+            }
+        }
+        w.flush();
+        return files.length;
+    }
+
+    /** 导入结果：写回几天、补了多少格。 */
+    public static final class ImportResult {
+        public final int days;
+        public final int slots;
+
+        ImportResult(int days, int slots) {
+            this.days = days;
+            this.slots = slots;
+        }
+    }
+
+    /**
+     * 读回 {@link #exportAll} 产出的文本流。
+     *
+     * 与本地已有存档**合并**而不是覆盖：本机这一格已经有值就保留本机的
+     * （通常更新），本机为空才用导入值。这样重装后回灌不会冲掉当天刚拉的数据。
+     */
+    public static synchronized ImportResult importAll(Context c, InputStream in) throws IOException {
+        Map<String, int[]> merged = new LinkedHashMap<String, int[]>();
+        Map<String, String> headers = new LinkedHashMap<String, String>();
+        int[] cur = null;
+        String curDay = null;
+
+        BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        try {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith(DAY_TAG)) {
+                    String day = line.substring(DAY_TAG.length()).trim();
+                    // 只认 yyyy-MM-dd 这种形状，别让导入的文件名跑出存档目录
+                    if (day.length() < 8 || day.contains("/") || day.contains("\\")
+                            || day.contains("..")) {
+                        curDay = null;
+                        cur = null;
+                        continue;
+                    }
+                    curDay = day;
+                    cur = merged.get(day);
+                    if (cur == null) {
+                        cur = SlotMath.emptySlots();
+                        merged.put(day, cur);
+                    }
+                    continue;
+                }
+                if (cur == null || curDay == null) {
+                    continue;
+                }
+                if (line.startsWith("#")) {
+                    if (line.contains("watch=") && !headers.containsKey(curDay)) {
+                        headers.put(curDay, line);
+                    }
+                    continue;
+                }
+                int comma = line.indexOf(',');
+                if (comma <= 0) {
+                    continue;
+                }
+                int idx = parseInt(line.substring(0, comma).trim(), -1);
+                int bpm = parseInt(line.substring(comma + 1).trim(), -1);
+                if (idx >= 0 && idx < SlotMath.SLOT_COUNT && SlotMath.valid(bpm)) {
+                    cur[idx] = bpm;
+                }
+            }
+        } finally {
+            br.close();
+        }
+
+        File dir = dir(c);
+        int added = 0;
+        int days = 0;
+        for (Map.Entry<String, int[]> e : merged.entrySet()) {
+            String day = e.getKey();
+            int[] incoming = e.getValue();
+            int[] local = readSlots(new File(dir, day + ".csv"));
+            int[] result;
+            if (local == null) {
+                result = incoming.clone();
+                for (int i = 0; i < result.length; i++) {
+                    if (SlotMath.valid(result[i])) {
+                        added++;
+                    }
+                }
+            } else {
+                result = local.clone();
+                for (int i = 0; i < incoming.length; i++) {
+                    if (!SlotMath.valid(result[i]) && SlotMath.valid(incoming[i])) {
+                        result[i] = incoming[i];
+                        added++;
+                    }
+                }
+            }
+            if (writeSlots(new File(dir, day + ".csv"), headers.get(day), result)) {
+                days++;
+            }
+        }
+        prune(dir);
+        return new ImportResult(days, added);
+    }
+
+    /** 只读格子值，用于合并。没有文件返回 null。 */
+    private static int[] readSlots(File f) {
+        if (f == null || !f.exists()) {
+            return null;
+        }
+        try {
+            int[] slots = SlotMath.emptySlots();
+            BufferedReader br = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(f), StandardCharsets.UTF_8));
+            try {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.startsWith("#")) {
+                        continue;
+                    }
+                    int comma = line.indexOf(',');
+                    if (comma <= 0) {
+                        continue;
+                    }
+                    int idx = parseInt(line.substring(0, comma).trim(), -1);
+                    int bpm = parseInt(line.substring(comma + 1).trim(), -1);
+                    if (idx >= 0 && idx < SlotMath.SLOT_COUNT && SlotMath.valid(bpm)) {
+                        slots[idx] = bpm;
+                    }
+                }
+            } finally {
+                br.close();
+            }
+            return slots;
+        } catch (Throwable t) {
+            LogBus.log("读取 " + f.getName() + " 失败: " + t);
+            return null;
+        }
+    }
+
+    private static boolean writeSlots(File f, String header, int[] slots) {
+        try {
+            StringBuilder sb = new StringBuilder(4096);
+            sb.append(header != null ? header : "#imported=" + System.currentTimeMillis())
+                    .append('\n');
+            for (int i = 0; i < slots.length; i++) {
+                if (SlotMath.valid(slots[i])) {
+                    sb.append(i).append(',').append(slots[i]).append('\n');
+                }
+            }
+            FileOutputStream fos = new FileOutputStream(f);
+            try {
+                fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                fos.flush();
+                try {
+                    fos.getFD().sync();
+                } catch (Throwable ignored) {
+                }
+            } finally {
+                fos.close();
+            }
+            return true;
+        } catch (Throwable t) {
+            LogBus.log("写入 " + f.getName() + " 失败: " + t);
+            return false;
         }
     }
 

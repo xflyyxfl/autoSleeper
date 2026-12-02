@@ -23,6 +23,8 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -36,6 +38,8 @@ import com.vlab.autosleeper.data.Config;
 import com.vlab.autosleeper.data.PulseRepository;
 import com.vlab.autosleeper.flow.FlowRuntime;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -67,6 +71,67 @@ public class MainActivity extends AppCompatActivity {
     private boolean binding;
     /** 上次渲染过的日志版本；-1 保证首次进入一定渲染。 */
     private long lastLogVersion = -1L;
+
+    /**
+     * 存档导出。走系统「新建文档」，由用户挑位置，不需要任何存储权限。
+     *
+     * 页面被回收也没关系：回调跟着 Activity 生命周期走，注册在这里
+     * （onCreate 之前完成）是官方要求的写法。
+     */
+    private final ActivityResultLauncher<Intent> exportPicker =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != RESULT_OK || result.getData() == null) {
+                    return;
+                }
+                Uri uri = result.getData().getData();
+                if (uri == null) {
+                    toast("没选到保存位置");
+                    return;
+                }
+                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    if (os == null) {
+                        toast("打不开这个位置");
+                        return;
+                    }
+                    int days = PulseRepository.exportAll(this, os);
+                    toast("已导出 " + days + " 天存档");
+                    LogBus.log("已导出 " + days + " 天存档 → " + uri);
+                } catch (Throwable t) {
+                    toast("导出失败：" + t.getMessage());
+                    LogBus.log("导出失败: " + t);
+                }
+            });
+
+    /** 存档导入。与本地合并，不会冲掉当天已经拉到的数据。 */
+    private final ActivityResultLauncher<Intent> importPicker =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != RESULT_OK || result.getData() == null) {
+                    return;
+                }
+                Uri uri = result.getData().getData();
+                if (uri == null) {
+                    toast("没选到文件");
+                    return;
+                }
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    if (is == null) {
+                        toast("打不开这个文件");
+                        return;
+                    }
+                    PulseRepository.ImportResult r = PulseRepository.importAll(this, is);
+                    LogBus.log("导入存档：写回 " + r.days + " 天，补 " + r.slots + " 格");
+                    if (r.days == 0) {
+                        toast("没解析出存档，确认选的是导出的 .txt");
+                        return;
+                    }
+                    toast("导入 " + r.days + " 天、" + r.slots + " 格");
+                    PulseRepository.loadLatest(this);
+                    refreshStatus();
+                } catch (Throwable t) {
+                    toast("导入失败：" + t.getMessage());
+                    LogBus.log("导入失败: " + t);
+                }
+            });
 
     private final LogBus.Sink sink = new LogBus.Sink() {
         @Override
@@ -149,6 +214,7 @@ public class MainActivity extends AppCompatActivity {
         Button btnClear = findViewById(R.id.btnClear);
         Button btnBattery = findViewById(R.id.btnBattery);
         Button btnHistory = findViewById(R.id.btnHistory);
+        Button btnImport = findViewById(R.id.btnImport);
         Button btnOverlayPerm = findViewById(R.id.btnOverlayPerm);
         Button btnExact = findViewById(R.id.btnExact);
 
@@ -210,6 +276,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnBattery.setOnClickListener(v -> requestIgnoreBattery());
         btnHistory.setOnClickListener(v -> showHistory());
+        btnImport.setOnClickListener(v -> pickImportFile());
         btnExact.setOnClickListener(v -> requestExactAlarm());
 
         btnOverlayPerm.setOnClickListener(v -> {
@@ -467,8 +534,33 @@ public class MainActivity extends AppCompatActivity {
                         toast("没有可读取的曲线");
                     }
                 })
-                .setPositiveButton("关闭", null)
+                .setPositiveButton("导出", (dialog, which) -> pickExportFile())
+                .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /** 导出全部存档。用 SAF 让用户自己挑位置，不申请存储权限。 */
+    private void pickExportFile() {
+        try {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TITLE, PulseRepository.archiveName());
+            exportPicker.launch(i);
+        } catch (Throwable t) {
+            toast("没有可用的文件管理器");
+        }
+    }
+
+    private void pickImportFile() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            importPicker.launch(i);
+        } catch (Throwable t) {
+            toast("没有可用的文件管理器");
+        }
     }
 
     private void doPair() {

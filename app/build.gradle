@@ -2,6 +2,20 @@ plugins {
     id 'com.android.application'
 }
 
+// ------------------------------------------------------------ 固定签名
+//
+// 不这么做的话，AGP 会用 ~/.android/debug.keystore。CI 是全新容器，
+// 该文件不存在就现场生成一份 —— 口令别名固定，但里面的 RSA 密钥是随机的，
+// 于是每次构建的证书都不一样，手机上只能卸载重装（连带删掉应用数据）。
+//
+// 签名文件与口令由 CI 通过环境变量注入（GitHub Secrets），
+// 本地不配置这几个变量时自动退回默认 debug 签名，不影响平时折腾。
+def ksFile = System.getenv("KEYSTORE_FILE")
+def ksPass = System.getenv("KEYSTORE_PASSWORD")
+def ksAlias = System.getenv("KEY_ALIAS")
+def ksKeyPass = System.getenv("KEY_PASSWORD")
+def hasSigning = ksFile != null && !ksFile.isEmpty() && new File(ksFile).exists()
+
 android {
     namespace 'com.vlab.autosleeper'
     compileSdk 34
@@ -10,16 +24,37 @@ android {
         applicationId "com.vlab.autosleeper"
         minSdk 24
         targetSdk 34
-        versionCode 25
-        versionName "2.1.4"
+        versionCode 26
+        versionName "2.1.5"
+    }
+
+    signingConfigs {
+        release {
+            if (hasSigning) {
+                storeFile new File(ksFile)
+                storePassword ksPass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
+                // 本机没有 keytool，这份 keystore 是 PKCS12；不写死类型时
+                // AGP 按 JKS 打开会报 "Invalid keystore format"
+                storeType "PKCS12"
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (hasSigning) {
+                signingConfig signingConfigs.release
+            }
         }
         debug {
             minifyEnabled false
+            // 仍然出 debug 包（免混淆、可调试），只是改用固定证书签
+            if (hasSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

@@ -39,6 +39,8 @@ obj/
 # Keystore files (keep out of version control)
 *.jks
 *.keystore
+*.p12
+keystore/
 
 # Codebuddy
 .codebuddy/

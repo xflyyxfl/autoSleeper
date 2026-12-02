@@ -6,12 +6,13 @@
     <string name="btn_test">测一次</string>
     <string name="btn_stop_once">结束</string>
     <string name="btn_fetch">拉取</string>
-    <string name="btn_pair">系统配对</string>
-    <string name="btn_clear">清空日志</string>
+    <string name="btn_pair">配对</string>
+    <string name="btn_clear">清空</string>
     <string name="btn_lock_now">锁屏</string>
     <string name="btn_admin">锁屏权限</string>
     <string name="btn_battery">电池保活</string>
-    <string name="btn_history">历史曲线</string>
+    <string name="btn_history">历史</string>
+    <string name="btn_import">导入</string>
     <string name="btn_exact">精确闹钟</string>
     <string name="hint_addr">手表 MAC 地址</string>
     <string name="label_interval">间隔(分)</string>
